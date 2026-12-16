@@ -1,23 +1,27 @@
-from flask import Flask, render_template, Response, jsonify
+from flask import Flask, render_template, Response, jsonify, request
 import cv2
 import mediapipe as mp
 import numpy as np
 import json
 import tensorflow as tf
+import base64
+from pathlib import Path
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
 # --------------------------------------------------
 # MODEL FILES
 # --------------------------------------------------
 
-CLASSES_FILE = "models/class_names.json"
-MODEL_FILE = "models/gesture_landmark_model_v2.keras"
+BASE_DIR = Path(__file__).resolve().parent
+CLASSES_FILE = BASE_DIR / "models" / "class_names.json"
+MODEL_FILE = BASE_DIR / "models" / "gesture_landmark_model_v2.keras"
 
 CONFIDENCE_THRESHOLD = 0.35
 
 # Load class names
-with open(CLASSES_FILE, "r") as f:
+with open(CLASSES_FILE, "r", encoding="utf-8") as f:
     class_names = json.load(f)
 
 # Load trained landmark model
@@ -37,13 +41,7 @@ hands = mp_hands.Hands(
     min_tracking_confidence=0.5
 )
 
-# --------------------------------------------------
-# CAMERA
-# --------------------------------------------------
-
-camera = cv2.VideoCapture(0)
-
-# Store latest prediction
+# Latest result (kept for the existing /prediction route)
 latest_prediction = {
     "gesture": "Waiting for hand input...",
     "confidence": 0
@@ -52,11 +50,10 @@ latest_prediction = {
 
 # --------------------------------------------------
 # LANDMARK NORMALIZATION
-# Same method used in v2 model
+# Same method used in the trained v2 model
 # --------------------------------------------------
 
 def normalize_landmarks(hand_landmarks, handedness_label):
-
     pts = np.array(
         [[lm.x, lm.y, lm.z] for lm in hand_landmarks.landmark],
         dtype=np.float32
@@ -90,9 +87,7 @@ def normalize_landmarks(hand_landmarks, handedness_label):
 # --------------------------------------------------
 
 def predict_gesture(frame):
-
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
     results = hands.process(rgb)
 
     if not results.multi_hand_landmarks:
@@ -113,10 +108,8 @@ def predict_gesture(frame):
         verbose=0
     )[0]
 
-    pred_index = np.argmax(prediction)
-
+    pred_index = int(np.argmax(prediction))
     gesture = class_names[pred_index]
-
     confidence = float(prediction[pred_index])
 
     # Check confidence
@@ -127,96 +120,11 @@ def predict_gesture(frame):
 
 
 # --------------------------------------------------
-# VIDEO STREAM
-# --------------------------------------------------
-
-def generate_frames():
-
-    global latest_prediction
-
-    while True:
-
-        success, frame = camera.read()
-
-        if not success:
-            break
-
-        # Mirror camera
-        frame = cv2.flip(frame, 1)
-
-        # Predict gesture
-        gesture, confidence, results = predict_gesture(frame)
-
-        if gesture is not None:
-
-            latest_prediction["gesture"] = gesture
-            latest_prediction["confidence"] = confidence
-
-            # Draw hand landmarks
-            if results.multi_hand_landmarks:
-
-                mp_draw.draw_landmarks(
-                    frame,
-                    results.multi_hand_landmarks[0],
-                    mp_hands.HAND_CONNECTIONS
-                )
-
-            # Display prediction
-            cv2.putText(
-                frame,
-                f"Gesture: {gesture}",
-                (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 0),
-                2
-            )
-
-            cv2.putText(
-                frame,
-                f"Confidence: {confidence * 100:.1f}%",
-                (20, 75),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (255, 255, 255),
-                2
-            )
-
-        else:
-
-            latest_prediction["gesture"] = "Waiting for hand input..."
-            latest_prediction["confidence"] = 0
-
-            cv2.putText(
-                frame,
-                "Show your hand",
-                (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2
-            )
-
-        # Convert frame to JPEG
-        ret, buffer = cv2.imencode(".jpg", frame)
-
-        frame_bytes = buffer.tobytes()
-
-        yield (
-            b"--frame\r\n"
-            b"Content-Type: image/jpeg\r\n\r\n"
-            + frame_bytes
-            + b"\r\n"
-        )
-
-
-# --------------------------------------------------
 # HOME
 # --------------------------------------------------
 
 @app.route("/")
 def home():
-
     return render_template("index.html")
 
 
@@ -226,30 +134,66 @@ def home():
 
 @app.route("/translator")
 def translator():
-
     return render_template("translator.html")
 
 
 # --------------------------------------------------
-# CAMERA STREAM
+# RECEIVE A FRAME FROM THE VISITOR'S BROWSER
+# The browser accesses the webcam; Render does not.
 # --------------------------------------------------
 
-@app.route("/video_feed")
-def video_feed():
+@app.route("/predict_frame", methods=["POST"])
+def predict_frame():
+    global latest_prediction
 
-    return Response(
-        generate_frames(),
-        mimetype="multipart/x-mixed-replace; boundary=frame"
-    )
+    data = request.get_json(silent=True)
+
+    if not data or "image" not in data:
+        return jsonify({"error": "No camera frame received"}), 400
+
+    image_data = data["image"]
+
+    try:
+        # Accept a data URL such as data:image/jpeg;base64,...
+        if "," in image_data:
+            image_data = image_data.split(",", 1)[1]
+
+        image_bytes = base64.b64decode(image_data, validate=True)
+        image_array = np.frombuffer(image_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
+
+        if frame is None:
+            return jsonify({"error": "Could not read camera frame"}), 400
+
+        # Match the horizontal mirroring used by the original webcam code
+        frame = cv2.flip(frame, 1)
+
+        gesture, confidence, results = predict_gesture(frame)
+
+        if gesture is None:
+            latest_prediction = {
+                "gesture": "Waiting for hand input...",
+                "confidence": 0
+            }
+        else:
+            latest_prediction = {
+                "gesture": gesture,
+                "confidence": confidence
+            }
+
+        return jsonify(latest_prediction)
+
+    except Exception as error:
+        app.logger.exception("Frame prediction failed")
+        return jsonify({"error": "Frame prediction failed"}), 500
 
 
 # --------------------------------------------------
-# SEND PREDICTION TO WEBSITE
+# EXISTING PREDICTION ROUTE
 # --------------------------------------------------
 
 @app.route("/prediction")
 def prediction():
-
     return jsonify(latest_prediction)
 
 
@@ -259,7 +203,6 @@ def prediction():
 
 @app.route("/guide")
 def guide():
-
     return render_template("guide.html")
 
 
@@ -269,16 +212,14 @@ def guide():
 
 @app.route("/about")
 def about():
-
     return render_template("about.html")
 
 
 # --------------------------------------------------
-# RUN APPLICATION
+# RUN APPLICATION LOCALLY
 # --------------------------------------------------
 
 if __name__ == "__main__":
-
     app.run(
         host="0.0.0.0",
         port=5000,

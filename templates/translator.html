@@ -41,24 +41,36 @@
 
             <!-- Side-by-Side: Camera & Detected Output -->
             <div class="side-by-side-grid">
-                
-                <!-- Clean Camera Stream Box -->
+
+                <!-- Browser Camera Feed -->
                 <div class="glass-card media-box">
                     <h3><i class="fa-solid fa-video gradient-icon"></i> Clean Camera Feed</h3>
-                    <div class="embed-container">
-                        <img src="{{ url_for('video_feed') }}" alt="Webcam Stream" style="width: 100%; height: 100%; object-fit: cover;">
+                    <div class="embed-container" style="position: relative; overflow: hidden;">
+                        <video id="camera-video"
+                               autoplay
+                               playsinline
+                               muted
+                               style="width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);">
+                        </video>
+                        <div id="camera-status"
+                             style="position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 10px; border-radius: 8px; background: rgba(0,0,0,0.7); color: white; text-align: center;">
+                            Requesting camera permission...
+                        </div>
                     </div>
+                    <button type="button" class="btn-icon" id="btn-camera" style="margin-top: 12px;">
+                        <i class="fa-solid fa-camera"></i> Start Camera
+                    </button>
                 </div>
 
                 <!-- Detected Gesture & Speech Controls Box -->
                 <div class="glass-card media-box" style="justify-content: space-between;">
                     <div>
                         <h3><i class="fa-solid fa-volume-high gradient-icon"></i> Detected Output</h3>
-                        
+
                         <div style="background: rgba(18, 14, 29, 0.6); padding: 2rem; border-radius: 12px; border: 1px solid var(--card-border); margin-top: 1rem; text-align: center;">
                             <span style="font-size: 0.9rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">Recognized Gesture</span>
                             <h1 id="translated-text" style="font-size: 2.5rem; color: var(--c-lavender); margin-top: 0.5rem;">Waiting for hand input...</h1>
-                            
+
                             <!-- Animated Sound Wave Visualizer -->
                             <div class="audio-wave-box" id="wave-box">
                                 <div class="wave-bar"></div>
@@ -95,214 +107,225 @@
         <p>&copy; 2026 SignTranslate Framework. All Rights Reserved.</p>
     </footer>
 
-    <!-- Text-to-Speech & Sound Wave Script -->
+    <!-- Browser Camera, Gesture Prediction & Text-to-Speech -->
     <script>
+        let isMuted = false;
+        let lastText = "Waiting for hand input...";
+        let lastSpokenText = "";
+        let cameraStream = null;
+        let predictionInProgress = false;
+        let predictionTimer = null;
 
-let isMuted = false;
-let lastText = "Waiting for hand input...";
-let lastSpokenText = "";
+        const video = document.getElementById("camera-video");
+        const cameraStatus = document.getElementById("camera-status");
+        const cameraButton = document.getElementById("btn-camera");
+        const textElement = document.getElementById("translated-text");
 
-// --------------------------------------------------
-// TEXT TO SPEECH
-// --------------------------------------------------
+        // --------------------------------------------------
+        // TEXT TO SPEECH (runs in the visitor's browser)
+        // --------------------------------------------------
 
-function speakText(text) {
+        function speakText(text) {
+            if (isMuted || !("speechSynthesis" in window)) return;
 
-    if (isMuted) {
-        return;
-    }
+            if (
+                text === "Waiting for hand input..." ||
+                text === "Unknown" ||
+                text === lastSpokenText
+            ) {
+                return;
+            }
 
-    if (!("speechSynthesis" in window)) {
-        return;
-    }
+            lastSpokenText = text;
+            window.speechSynthesis.cancel();
 
-    if (
-        text === "Waiting for hand input..." ||
-        text === "Unknown"
-    ) {
-        return;
-    }
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = parseFloat(document.getElementById("rate-slider").value);
+            utterance.pitch = parseFloat(document.getElementById("pitch-slider").value);
 
-    // Do not repeatedly speak the same gesture
-    if (text === lastSpokenText) {
-        return;
-    }
+            const waveBox = document.getElementById("wave-box");
 
-    lastSpokenText = text;
+            utterance.onstart = function() {
+                waveBox.classList.add("playing");
+            };
 
-    window.speechSynthesis.cancel();
+            utterance.onend = function() {
+                waveBox.classList.remove("playing");
+            };
 
-    const utterance = new SpeechSynthesisUtterance(text);
+            window.speechSynthesis.speak(utterance);
+        }
 
-    utterance.rate =
-        parseFloat(document.getElementById("rate-slider").value);
+        // --------------------------------------------------
+        // UPDATE RECOGNIZED GESTURE
+        // --------------------------------------------------
 
-    utterance.pitch =
-        parseFloat(document.getElementById("pitch-slider").value);
-
-    const waveBox =
-        document.getElementById("wave-box");
-
-    utterance.onstart = function() {
-        waveBox.classList.add("playing");
-    };
-
-    utterance.onend = function() {
-        waveBox.classList.remove("playing");
-    };
-
-    window.speechSynthesis.speak(utterance);
-}
-
-
-// --------------------------------------------------
-// GET PREDICTION FROM FLASK
-// --------------------------------------------------
-
-async function updatePrediction() {
-
-    try {
-
-        const response =
-            await fetch("/prediction");
-
-        const data =
-            await response.json();
-
-        const textElement =
-            document.getElementById("translated-text");
-
-        const gesture =
-            data.gesture;
-
-        const confidence =
-            data.confidence;
-
-        if (gesture) {
-
+        function showPrediction(data) {
+            const gesture = data.gesture || "Waiting for hand input...";
             textElement.innerText = gesture;
 
-            lastText = gesture;
+            if (gesture !== lastText) {
+                lastText = gesture;
 
-            // Speak recognized gesture
-            if (
-                gesture !== "Waiting for hand input..." &&
-                gesture !== "Unknown"
-            ) {
-
-                speakText(gesture);
+                if (
+                    gesture !== "Waiting for hand input..." &&
+                    gesture !== "Unknown"
+                ) {
+                    speakText(gesture);
+                }
             }
         }
 
-    } catch (error) {
+        // --------------------------------------------------
+        // SEND A VIDEO FRAME TO FLASK FOR PREDICTION
+        // --------------------------------------------------
 
-        console.log(
-            "Prediction error:",
-            error
-        );
-    }
-}
+        async function sendFrameForPrediction() {
+            if (!cameraStream || video.readyState < 2 || predictionInProgress) {
+                return;
+            }
 
+            predictionInProgress = true;
 
-// --------------------------------------------------
-// MUTE BUTTON
-// --------------------------------------------------
+            try {
+                const canvas = document.createElement("canvas");
+                canvas.width = 640;
+                canvas.height = 480;
 
-document
-.getElementById("btn-mute")
-.addEventListener("click", function() {
+                const context = canvas.getContext("2d");
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    isMuted = !isMuted;
+                const image = canvas.toDataURL("image/jpeg", 0.75);
 
-    if (isMuted) {
+                const response = await fetch("/predict_frame", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ image: image })
+                });
 
-        window.speechSynthesis.cancel();
-
-        this.innerHTML =
-            '<i class="fa-solid fa-volume-xmark"></i> Unmute';
-
-    } else {
-
-        this.innerHTML =
-            '<i class="fa-solid fa-volume-high"></i> Mute';
-    }
-
-});
-
-
-// --------------------------------------------------
-// REPLAY BUTTON
-// --------------------------------------------------
-
-document
-.getElementById("btn-replay")
-.addEventListener("click", function() {
-
-    if (
-        lastText !== "Waiting for hand input..." &&
-        lastText !== "Unknown"
-    ) {
-
-        lastSpokenText = "";
-
-        speakText(lastText);
-    }
-
-});
-
-
-// --------------------------------------------------
-// CHECK PREDICTION EVERY 500 ms
-// --------------------------------------------------
-
-setInterval(
-    updatePrediction,
-    500
-);
-
-
-// --------------------------------------------------
-// PAGE LOAD
-// --------------------------------------------------
-
-document.addEventListener(
-    "DOMContentLoaded",
-    function() {
-
-        const lightElements =
-            document.querySelectorAll(".scroll-light");
-
-        const observer =
-            new IntersectionObserver(
-                (entries) => {
-
-                    entries.forEach(
-                        entry => {
-
-                            if (entry.isIntersecting) {
-
-                                entry.target
-                                    .classList
-                                    .add("lit-up");
-                            }
-
-                        }
-                    );
-
-                },
-                {
-                    threshold: 0.2
+                if (!response.ok) {
+                    throw new Error("Server returned " + response.status);
                 }
+
+                const data = await response.json();
+                showPrediction(data);
+
+            } catch (error) {
+                console.error("Prediction error:", error);
+                cameraStatus.innerText = "Camera is active, but prediction failed. Please refresh the page.";
+            } finally {
+                predictionInProgress = false;
+            }
+        }
+
+        // --------------------------------------------------
+        // START THE VISITOR'S CAMERA
+        // --------------------------------------------------
+
+        async function startCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                cameraStatus.innerText = "Camera access is not supported. Open this website using HTTPS in a modern browser.";
+                return;
+            }
+
+            try {
+                cameraButton.disabled = true;
+                cameraStatus.innerText = "Waiting for camera permission...";
+
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: "user",
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    },
+                    audio: false
+                });
+
+                video.srcObject = cameraStream;
+                await video.play();
+
+                cameraStatus.innerText = "Camera connected. Show your hand.";
+                cameraButton.innerHTML = '<i class="fa-solid fa-video"></i> Camera Running';
+
+                if (predictionTimer) {
+                    clearInterval(predictionTimer);
+                }
+
+                // Send frames one at a time to avoid overloading the server
+                predictionTimer = setInterval(sendFrameForPrediction, 300);
+
+            } catch (error) {
+                console.error("Camera error:", error);
+
+                if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+                    cameraStatus.innerText = "Camera permission denied. Allow camera access in your browser settings, then click Start Camera.";
+                } else if (error.name === "NotFoundError") {
+                    cameraStatus.innerText = "No camera was found on this device.";
+                } else {
+                    cameraStatus.innerText = "Could not start camera: " + error.message;
+                }
+
+                cameraButton.disabled = false;
+            }
+        }
+
+        cameraButton.addEventListener("click", startCamera);
+
+        // --------------------------------------------------
+        // MUTE BUTTON
+        // --------------------------------------------------
+
+        document.getElementById("btn-mute").addEventListener("click", function() {
+            isMuted = !isMuted;
+
+            if (isMuted) {
+                window.speechSynthesis.cancel();
+                this.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Unmute';
+            } else {
+                this.innerHTML = '<i class="fa-solid fa-volume-high"></i> Mute';
+            }
+        });
+
+        // --------------------------------------------------
+        // REPLAY BUTTON
+        // --------------------------------------------------
+
+        document.getElementById("btn-replay").addEventListener("click", function() {
+            if (
+                lastText !== "Waiting for hand input..." &&
+                lastText !== "Unknown"
+            ) {
+                lastSpokenText = "";
+                speakText(lastText);
+            }
+        });
+
+        // --------------------------------------------------
+        // PAGE LOAD
+        // --------------------------------------------------
+
+        document.addEventListener("DOMContentLoaded", function() {
+            const lightElements = document.querySelectorAll(".scroll-light");
+
+            const observer = new IntersectionObserver(
+                (entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            entry.target.classList.add("lit-up");
+                        }
+                    });
+                },
+                { threshold: 0.2 }
             );
 
-        lightElements.forEach(
-            el => observer.observe(el)
-        );
+            lightElements.forEach(el => observer.observe(el));
+        });
 
-    }
-);
-
-</script>
+        // Ask for permission when the user opens the translator page.
+        startCamera();
+    </script>
 
 </body>
 </html>
