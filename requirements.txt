@@ -1,0 +1,8 @@
+Flask
+gunicorn
+tensorflow==2.18.0
+mediapipe==0.10.21
+numpy==1.26.4
+protobuf==4.25.3
+opencv-contrib-python==4.11.0.86
+pyttsx3

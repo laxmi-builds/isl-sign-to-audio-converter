@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>SignTranslate - Gesture Guide</title>
+
+
+    <!-- Main Website CSS -->
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+
+
+    <!-- Google Font -->
+    <link rel="preconnect"
+          href="https://fonts.googleapis.com">
+
+    <link rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700;800&display=swap"
+          rel="stylesheet">
+
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+
+    <style>
+
+        /* =====================================================
+           MAIN GUIDE PAGE
+           ===================================================== */
+
+        .guide-page {
+
+            width: 100%;
+            max-width: 1450px;
+
+            margin: 0 auto;
+
+            padding: 125px 30px 60px;
+
+            box-sizing: border-box;
+        }
+
+
+        /* =====================================================
+           PAGE TITLE
+           ===================================================== */
+
+        .guide-title {
+
+            text-align: center;
+
+            margin-bottom: 35px;
+        }
+
+
+        .guide-title h1 {
+
+            margin: 0 0 12px;
+
+            font-size: 2.7rem;
+
+            font-weight: 800;
+
+            color: #ffffff;
+        }
+
+
+        .guide-title h1 i {
+
+            color: #c77dff;
+
+            margin-right: 10px;
+        }
+
+
+        .guide-title p {
+
+            margin: 0;
+
+            color: #bdb1d0;
+
+            font-size: 1rem;
+        }
+
+
+
+        /* =====================================================
+           TWO COLUMN LAYOUT
+           ===================================================== */
+
+        .guide-grid {
+
+            display: grid;
+
+            grid-template-columns: 1fr 1fr;
+
+            gap: 35px;
+
+            width: 100%;
+        }
+
+
+
+        /* =====================================================
+           COMMON CARD
+           ===================================================== */
+
+        .guide-card {
+
+            background: rgba(18, 14, 29, 0.78);
+
+            border: 1px solid rgba(199, 125, 255, 0.28);
+
+            border-radius: 22px;
+
+            padding: 22px;
+
+            box-sizing: border-box;
+
+            box-shadow:
+                0 20px 50px rgba(0, 0, 0, 0.30);
+
+            backdrop-filter: blur(12px);
+        }
+
+
+
+        /* =====================================================
+           CARD HEADINGS
+           ===================================================== */
+
+        .guide-card-header {
+
+            display: flex;
+
+            align-items: center;
+
+            gap: 12px;
+
+            margin-bottom: 20px;
+        }
+
+
+        .guide-card-header i {
+
+            font-size: 1.45rem;
+
+            color: #c77dff;
+        }
+
+
+        .guide-card-header h2 {
+
+            margin: 0;
+
+            color: #ffffff;
+
+            font-size: 1.45rem;
+
+            font-weight: 700;
+        }
+
+
+
+        /* =====================================================
+           LEFT SIDE
+           GESTURE BOOKLET
+           ===================================================== */
+
+        .booklet-container {
+
+            height: 500px;
+
+            overflow-y: auto;
+
+            padding: 4px 12px 4px 4px;
+
+            box-sizing: border-box;
+        }
+
+
+        /* Scrollbar */
+
+        .booklet-container::-webkit-scrollbar {
+
+            width: 8px;
+        }
+
+
+        .booklet-container::-webkit-scrollbar-track {
+
+            background: rgba(255, 255, 255, 0.05);
+
+            border-radius: 10px;
+        }
+
+
+        .booklet-container::-webkit-scrollbar-thumb {
+
+            background: #b967d9;
+
+            border-radius: 10px;
+        }
+
+
+        .gesture-item {
+
+            border-left: 5px solid #c77dff;
+
+            background: rgba(255, 255, 255, 0.035);
+
+            padding: 18px 20px;
+
+            margin-bottom: 15px;
+
+            border-radius: 12px;
+
+            transition: all 0.3s ease;
+        }
+
+
+        .gesture-item:hover {
+
+            background: rgba(199, 125, 255, 0.10);
+
+            transform: translateX(4px);
+        }
+
+
+        .gesture-item h3 {
+
+            margin: 0 0 7px;
+
+            color: #ffffff;
+
+            font-size: 1.1rem;
+
+            font-weight: 700;
+        }
+
+
+        .gesture-item p {
+
+            margin: 0;
+
+            color: #d8cbea;
+
+            font-size: 0.94rem;
+
+            line-height: 1.6;
+        }
+
+
+        .gesture-number {
+
+            color: #c77dff;
+        }
+
+
+
+        /* =====================================================
+           RIGHT SIDE
+           VIDEO SECTION
+           ===================================================== */
+
+        .video-section {
+
+            display: flex;
+
+            flex-direction: column;
+
+            align-items: center;
+        }
+
+
+
+        /* =====================================================
+           VIDEO HIGHLIGHT BOX
+           ===================================================== */
+
+        .video-highlight {
+
+            width: 100%;
+
+            max-width: 700px;
+
+            padding: 10px;
+
+            box-sizing: border-box;
+
+            border-radius: 18px;
+
+            background:
+                linear-gradient(
+                    135deg,
+                    rgba(199, 125, 255, 0.18),
+                    rgba(120, 70, 170, 0.08)
+                );
+
+            border: 2px solid rgba(199, 125, 255, 0.45);
+
+            box-shadow:
+                0 0 25px rgba(199, 125, 255, 0.12);
+
+            display: flex;
+
+            justify-content: center;
+
+            align-items: center;
+        }
+
+
+
+        /* =====================================================
+           ACTUAL YOUTUBE PLAYER
+           ===================================================== */
+
+        .youtube-video {
+
+            width: 100%;
+
+            aspect-ratio: 16 / 9;
+
+            border: none;
+
+            border-radius: 12px;
+
+            display: block;
+
+            background: #000000;
+        }
+
+
+
+        /* =====================================================
+           VIDEO DESCRIPTION
+           ===================================================== */
+
+        .video-description {
+
+            width: 100%;
+
+            max-width: 700px;
+
+            text-align: center;
+
+            margin-top: 18px;
+
+            color: #c8bdd5;
+
+            font-size: 0.95rem;
+
+            line-height: 1.6;
+        }
+
+
+
+        /* =====================================================
+           RED YOUTUBE BUTTON
+           ===================================================== */
+
+        .youtube-button {
+
+            display: inline-flex;
+
+            align-items: center;
+
+            justify-content: center;
+
+            gap: 9px;
+
+            margin-top: 16px;
+
+            padding: 13px 22px;
+
+            border-radius: 10px;
+
+            background: #ff0000;
+
+            color: #ffffff;
+
+            text-decoration: none;
+
+            font-size: 0.92rem;
+
+            font-weight: 700;
+
+            transition: all 0.3s ease;
+
+            box-shadow:
+                0 8px 20px rgba(255, 0, 0, 0.20);
+        }
+
+
+        .youtube-button:hover {
+
+            background: #e00000;
+
+            transform: translateY(-3px);
+
+            box-shadow:
+                0 12px 25px rgba(255, 0, 0, 0.30);
+        }
+
+
+        .youtube-button i {
+
+            font-size: 1.1rem;
+        }
+
+
+
+        /* =====================================================
+           VIDEO LABEL
+           ===================================================== */
+
+        .video-label {
+
+            display: inline-flex;
+
+            align-items: center;
+
+            gap: 8px;
+
+            margin-bottom: 14px;
+
+            padding: 7px 13px;
+
+            border-radius: 20px;
+
+            background: rgba(255, 0, 0, 0.10);
+
+            border: 1px solid rgba(255, 0, 0, 0.25);
+
+            color: #ff8b8b;
+
+            font-size: 0.78rem;
+
+            font-weight: 700;
+
+            text-transform: uppercase;
+
+            letter-spacing: 1px;
+        }
+
+
+        .video-label i {
+
+            color: #ff0000;
+
+            font-size: 0.9rem;
+        }
+
+
+
+        /* =====================================================
+           INFORMATION NOTE
+           ===================================================== */
+
+        .guide-note {
+
+            margin-top: 30px;
+
+            padding: 18px 22px;
+
+            border-radius: 14px;
+
+            background: rgba(199, 125, 255, 0.08);
+
+            border: 1px solid rgba(199, 125, 255, 0.18);
+
+            color: #d8cbea;
+
+            line-height: 1.6;
+
+            text-align: center;
+        }
+
+
+        .guide-note i {
+
+            color: #c77dff;
+
+            margin-right: 7px;
+        }
+
+
+
+        /* =====================================================
+           RESPONSIVE DESIGN
+           ===================================================== */
+
+        @media (max-width: 950px) {
+
+            .guide-grid {
+
+                grid-template-columns: 1fr;
+            }
+
+
+            .booklet-container {
+
+                height: 450px;
+            }
+
+
+            .video-highlight {
+
+                max-width: 800px;
+            }
+        }
+
+
+
+        @media (max-width: 600px) {
+
+            .guide-page {
+
+                padding: 110px 15px 40px;
+            }
+
+
+            .guide-title h1 {
+
+                font-size: 2rem;
+            }
+
+
+            .guide-card {
+
+                padding: 15px;
+            }
+
+
+            .guide-card-header h2 {
+
+                font-size: 1.2rem;
+            }
+
+
+            .booklet-container {
+
+                height: 400px;
+            }
+
+
+            .video-highlight {
+
+                padding: 6px;
+
+                border-radius: 14px;
+            }
+
+
+            .youtube-video {
+
+                border-radius: 9px;
+            }
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+
+    <!-- =====================================================
+         NAVIGATION BAR
+         ===================================================== -->
+
+    <header class="navbar">
+
+        <div class="nav-container">
+
+
+            <!-- LOGO -->
+
+            <a href="/" class="logo">
+
+                <i class="fa-solid fa-hands-asl-interpreting"></i>
+
+                <span>
+                    Sign<span>Translate</span>
+                </span>
+
+            </a>
+
+
+            <!-- NAVIGATION -->
+
+            <nav class="nav-links">
+
+                <a href="/">
+                    Home
+                </a>
+
+                <a href="/translator">
+                    Live Translator
+                </a>
+
+                <a href="/guide" class="active">
+                    Booklet & Video
+                </a>
+
+                <a href="/about">
+                    About
+                </a>
+
+            </nav>
+
+
+            <!-- CAMERA BUTTON -->
+
+            <a href="/translator" class="cta-nav">
+                Launch Camera
+            </a>
+
+
+        </div>
+
+    </header>
+
+
+
+    <!-- =====================================================
+         MAIN CONTENT
+         ===================================================== -->
+
+    <main class="guide-page">
+
+
+        <!-- =================================================
+             PAGE TITLE
+             ================================================= -->
+
+        <section class="guide-title">
+
+            <h1>
+
+                <i class="fa-solid fa-book-open"></i>
+
+                Sign Language Learning Guide
+
+            </h1>
+
+
+            <p>
+
+                Learn the predefined Indian Sign Language gestures
+                supported by the SignTranslate system.
+
+            </p>
+
+        </section>
+
+
+
+        <!-- =================================================
+             TWO COLUMN CONTENT
+             ================================================= -->
+
+        <section class="guide-grid">
+
+
+
+            <!-- =================================================
+                 LEFT SIDE
+                 GESTURE REFERENCE BOOKLET
+                 ================================================= -->
+
+            <div class="guide-card">
+
+
+                <div class="guide-card-header">
+
+                    <i class="fa-solid fa-book"></i>
+
+                    <h2>
+                        Gesture Reference Booklet
+                    </h2>
+
+                </div>
+
+
+
+                <div class="booklet-container">
+
+
+
+                    <!-- 1. HELLO -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                1.
+                            </span>
+
+                            Hello / Greeting
+
+                        </h3>
+
+                        <p>
+
+                            Extend an open hand with the palm facing
+                            forward and move the hand gently from
+                            side to side.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 2. THANK YOU -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                2.
+                            </span>
+
+                            Thank You
+
+                        </h3>
+
+                        <p>
+
+                            Touch your fingers near the chin and move
+                            the hand forward towards the person.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 3. YES -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                3.
+                            </span>
+
+                            Yes / Affirmative
+
+                        </h3>
+
+                        <p>
+
+                            Form a fist and move it up and down slowly,
+                            similar to a nodding motion.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 4. PLEASE -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                4.
+                            </span>
+
+                            Please
+
+                        </h3>
+
+                        <p>
+
+                            Place an open hand over the chest and move
+                            it gently in a circular motion.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 5. NO -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                5.
+                            </span>
+
+                            No
+
+                        </h3>
+
+                        <p>
+
+                            Bring the index and middle fingers together
+                            towards the thumb to represent the gesture
+                            for "No".
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 6. SORRY -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                6.
+                            </span>
+
+                            Sorry
+
+                        </h3>
+
+                        <p>
+
+                            Place a closed hand over the chest and move
+                            it gently in a circular motion.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 7. HELP -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                7.
+                            </span>
+
+                            Help
+
+                        </h3>
+
+                        <p>
+
+                            Use the supporting hand underneath the other
+                            hand and raise both hands together.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 8. STOP -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                8.
+                            </span>
+
+                            Stop
+
+                        </h3>
+
+                        <p>
+
+                            Hold an open hand vertically with the palm
+                            facing forward to represent the stopping
+                            gesture.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 9. BYE -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                9.
+                            </span>
+
+                            Bye / Goodbye
+
+                        </h3>
+
+                        <p>
+
+                            Raise an open hand and move it gently from
+                            side to side as a farewell gesture.
+
+                        </p>
+
+                    </div>
+
+
+
+                    <!-- 10. I LOVE YOU -->
+
+                    <div class="gesture-item">
+
+                        <h3>
+
+                            <span class="gesture-number">
+                                10.
+                            </span>
+
+                            I Love You
+
+                        </h3>
+
+                        <p>
+
+                            Extend the thumb, index finger and little
+                            finger while keeping the other fingers
+                            folded.
+
+                        </p>
+
+                    </div>
+
+
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =================================================
+                 RIGHT SIDE
+                 YOUTUBE VIDEO
+                 ================================================= -->
+
+            <div class="guide-card">
+
+
+                <div class="guide-card-header">
+
+                    <i class="fa-brands fa-youtube"></i>
+
+                    <h2>
+                        Sign Language Tutorial Video
+                    </h2>
+
+                </div>
+
+
+
+                <div class="video-section">
+
+
+                    <!-- VIDEO LABEL -->
+
+                    <div class="video-label">
+
+                        <i class="fa-solid fa-circle-play"></i>
+
+                        English Tutorial
+
+                    </div>
+
+
+
+                    <!-- =================================================
+                         HIGHLIGHTED YOUTUBE VIDEO
+                         ================================================= -->
+
+                    <div class="video-highlight">
+
+
+                        <iframe
+
+                            class="youtube-video"
+
+                            src="https://www.youtube.com/embed/JPV-vboWfhY?rel=0"
+
+                            title="Indian Sign Language 101 - Introduction - English"
+
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+
+                            allowfullscreen>
+
+                        </iframe>
+
+
+                    </div>
+
+
+
+                    <!-- VIDEO DESCRIPTION -->
+
+                    <p class="video-description">
+
+                        Learn the basics of Indian Sign Language
+                        through this beginner-friendly English tutorial.
+
+                    </p>
+
+
+
+                    <!-- RED YOUTUBE BUTTON -->
+
+                    <a
+
+                        href="https://www.youtube.com/watch?v=JPV-vboWfhY"
+
+                        target="_blank"
+
+                        rel="noopener noreferrer"
+
+                        class="youtube-button">
+
+                        <i class="fa-brands fa-youtube"></i>
+
+                        Watch on YouTube
+
+                    </a>
+
+
+                </div>
+
+            </div>
+
+
+        </section>
+
+
+
+        <!-- =================================================
+             BOTTOM INFORMATION
+             ================================================= -->
+
+        <div class="guide-note">
+
+            <i class="fa-solid fa-circle-info"></i>
+
+            <strong>
+                How to use this page:
+            </strong>
+
+            First learn the gesture from the reference booklet
+            or tutorial video. Then open the
+            <strong>Live Translator</strong>
+            and place your hand in front of the camera to test
+            the gesture recognition system.
+
+        </div>
+
+
+    </main>
+
+
+
+    <!-- =====================================================
+         FOOTER
+         ===================================================== -->
+
+    <footer class="footer">
+
+        <p>
+
+            &copy; 2026 SignTranslate Framework.
+            All Rights Reserved.
+
+        </p>
+
+    </footer>
+
+
+</body>
+
+</html>
