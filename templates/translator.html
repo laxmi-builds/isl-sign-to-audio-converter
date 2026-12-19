@@ -115,108 +115,86 @@
         let cameraStream = null;
         let predictionInProgress = false;
         let predictionTimer = null;
+        let consecutivePredictionErrors = 0;
 
         const video = document.getElementById("camera-video");
         const cameraStatus = document.getElementById("camera-status");
         const cameraButton = document.getElementById("btn-camera");
         const textElement = document.getElementById("translated-text");
 
-        // --------------------------------------------------
-        // TEXT TO SPEECH (runs in the visitor's browser)
-        // --------------------------------------------------
-
         function speakText(text) {
             if (isMuted || !("speechSynthesis" in window)) return;
-
-            if (
-                text === "Waiting for hand input..." ||
-                text === "Unknown" ||
-                text === lastSpokenText
-            ) {
-                return;
-            }
+            if (text === "Waiting for hand input..." || text === "Unknown" || text === lastSpokenText) return;
 
             lastSpokenText = text;
             window.speechSynthesis.cancel();
-
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.rate = parseFloat(document.getElementById("rate-slider").value);
             utterance.pitch = parseFloat(document.getElementById("pitch-slider").value);
-
             const waveBox = document.getElementById("wave-box");
-
-            utterance.onstart = function() {
-                waveBox.classList.add("playing");
-            };
-
-            utterance.onend = function() {
-                waveBox.classList.remove("playing");
-            };
-
+            utterance.onstart = () => waveBox.classList.add("playing");
+            utterance.onend = () => waveBox.classList.remove("playing");
+            utterance.onerror = () => waveBox.classList.remove("playing");
             window.speechSynthesis.speak(utterance);
         }
-
-        // --------------------------------------------------
-        // UPDATE RECOGNIZED GESTURE
-        // --------------------------------------------------
 
         function showPrediction(data) {
             const gesture = data.gesture || "Waiting for hand input...";
             textElement.innerText = gesture;
-
             if (gesture !== lastText) {
                 lastText = gesture;
-
-                if (
-                    gesture !== "Waiting for hand input..." &&
-                    gesture !== "Unknown"
-                ) {
-                    speakText(gesture);
-                }
+                if (gesture !== "Waiting for hand input..." && gesture !== "Unknown") speakText(gesture);
             }
         }
 
-        // --------------------------------------------------
-        // SEND A VIDEO FRAME TO FLASK FOR PREDICTION
-        // --------------------------------------------------
-
+        // Send one small frame at a time. The next frame is scheduled only
+        // after the previous request finishes, preventing a request backlog.
         async function sendFrameForPrediction() {
-            if (!cameraStream || video.readyState < 2 || predictionInProgress) {
-                return;
-            }
-
+            if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || predictionInProgress) return;
             predictionInProgress = true;
-
             try {
                 const canvas = document.createElement("canvas");
-                canvas.width = 640;
-                canvas.height = 480;
-
-                const context = canvas.getContext("2d");
+                canvas.width = 320;
+                canvas.height = 240;
+                const context = canvas.getContext("2d", { willReadFrequently: false });
                 context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const image = canvas.toDataURL("image/jpeg", 0.55);
 
-                const image = canvas.toDataURL("image/jpeg", 0.75);
-
-                const response = await fetch("/predict_frame", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ image: image })
-                });
-
-                if (!response.ok) {
-                    throw new Error("Server returned " + response.status);
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 25000);
+                let response;
+                try {
+                    response = await fetch("/predict_frame", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ image }),
+                        signal: controller.signal,
+                        cache: "no-store"
+                    });
+                } finally {
+                    clearTimeout(timeoutId);
                 }
 
-                const data = await response.json();
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(data.error || `Prediction endpoint returned HTTP ${response.status}`);
+                }
+                consecutivePredictionErrors = 0;
+                cameraStatus.innerText = "Camera connected. Show one hand clearly in the frame.";
                 showPrediction(data);
-
             } catch (error) {
+                consecutivePredictionErrors += 1;
                 console.error("Prediction error:", error);
-                cameraStatus.innerText = "Camera is active, but prediction failed. Please refresh the page.";
+                const reason = error.name === "AbortError" ? "Server prediction timed out" : error.message;
+                cameraStatus.innerText = `Camera is active; prediction request failed: ${reason}`;
+                if (consecutivePredictionErrors >= 3) {
+                    cameraStatus.innerText += " Check Render Logs and the /health endpoint.";
+                }
             } finally {
                 predictionInProgress = false;
+                if (cameraStream) {
+                    predictionTimer = setTimeout(sendFrameForPrediction, 1200);
+                }
             }
         }
 
@@ -225,6 +203,7 @@
         // --------------------------------------------------
 
         async function startCamera() {
+            if (cameraStream) return;
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 cameraStatus.innerText = "Camera access is not supported. Open this website using HTTPS in a modern browser.";
                 return;
@@ -249,12 +228,9 @@
                 cameraStatus.innerText = "Camera connected. Show your hand.";
                 cameraButton.innerHTML = '<i class="fa-solid fa-video"></i> Camera Running';
 
-                if (predictionTimer) {
-                    clearInterval(predictionTimer);
-                }
-
-                // Send frames one at a time to avoid overloading the server
-                predictionTimer = setInterval(sendFrameForPrediction, 300);
+                // Start immediately; subsequent frames are scheduled after each response.
+                if (predictionTimer) clearTimeout(predictionTimer);
+                predictionTimer = setTimeout(sendFrameForPrediction, 500);
 
             } catch (error) {
                 console.error("Camera error:", error);
@@ -272,6 +248,11 @@
         }
 
         cameraButton.addEventListener("click", startCamera);
+
+        window.addEventListener("beforeunload", function() {
+            if (predictionTimer) clearTimeout(predictionTimer);
+            if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+        });
 
         // --------------------------------------------------
         // MUTE BUTTON

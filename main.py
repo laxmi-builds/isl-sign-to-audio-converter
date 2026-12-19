@@ -1,227 +1,203 @@
-from flask import Flask, render_template, Response, jsonify, request
+"""Flask backend for browser-based ISL gesture recognition on Render."""
+
+# Limit numerical-library thread usage on small CPU instances. These must be
+# set before importing TensorFlow/NumPy.
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("TF_NUM_INTRAOP_THREADS", "1")
+os.environ.setdefault("TF_NUM_INTEROP_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
+import base64
+import binascii
+import json
+import threading
+from pathlib import Path
+
 import cv2
 import mediapipe as mp
 import numpy as np
-import json
 import tensorflow as tf
-import base64
-from pathlib import Path
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
-
-# --------------------------------------------------
-# MODEL FILES
-# --------------------------------------------------
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # browser sends small JPEG frames
 
 BASE_DIR = Path(__file__).resolve().parent
 CLASSES_FILE = BASE_DIR / "models" / "class_names.json"
 MODEL_FILE = BASE_DIR / "models" / "gesture_landmark_model_v2.keras"
-
 CONFIDENCE_THRESHOLD = 0.35
 
-# Load class names
-with open(CLASSES_FILE, "r", encoding="utf-8") as f:
-    class_names = json.load(f)
+# Keep TensorFlow from creating many CPU threads on a small Render instance.
+try:
+    tf.config.threading.set_intra_op_parallelism_threads(1)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
+except RuntimeError:
+    # Threading settings can only be changed before the runtime is initialized.
+    app.logger.warning("TensorFlow threading settings were already initialized")
 
-# Load trained landmark model
-model = tf.keras.models.load_model(MODEL_FILE)
+if not CLASSES_FILE.is_file():
+    raise FileNotFoundError(f"Missing class names file: {CLASSES_FILE}")
+if not MODEL_FILE.is_file():
+    raise FileNotFoundError(f"Missing trained model file: {MODEL_FILE}")
 
-# --------------------------------------------------
-# MEDIAPIPE
-# --------------------------------------------------
+with CLASSES_FILE.open("r", encoding="utf-8") as file:
+    class_names = json.load(file)
+
+# Support the usual JSON list and a dictionary containing a class list.
+if isinstance(class_names, dict):
+    if "class_names" in class_names:
+        class_names = class_names["class_names"]
+    else:
+        try:
+            class_names = [name for name, _ in sorted(class_names.items(), key=lambda item: int(item[0]))]
+        except (TypeError, ValueError):
+            class_names = list(class_names.values())
+if not isinstance(class_names, list) or not class_names:
+    raise ValueError("class_names.json must contain a non-empty list of gesture names")
+
+app.logger.info("Loading gesture model from %s", MODEL_FILE)
+model = tf.keras.models.load_model(MODEL_FILE, compile=False)
+app.logger.info("Gesture model loaded; input shape=%s output shape=%s", model.input_shape, model.output_shape)
 
 mp_hands = mp.solutions.hands
-mp_draw = mp.solutions.drawing_utils
-
+# MediaPipe Hands is stateful; serialize access to it and the model.
+prediction_lock = threading.Lock()
 hands = mp_hands.Hands(
     static_image_mode=False,
     max_num_hands=1,
+    model_complexity=0,
     min_detection_confidence=0.5,
-    min_tracking_confidence=0.5
 )
 
-# Latest result (kept for the existing /prediction route)
-latest_prediction = {
-    "gesture": "Waiting for hand input...",
-    "confidence": 0
-}
+latest_prediction = {"gesture": "Waiting for hand input...", "confidence": 0.0}
 
-
-# --------------------------------------------------
-# LANDMARK NORMALIZATION
-# Same method used in the trained v2 model
-# --------------------------------------------------
 
 def normalize_landmarks(hand_landmarks, handedness_label):
-    pts = np.array(
-        [[lm.x, lm.y, lm.z] for lm in hand_landmarks.landmark],
-        dtype=np.float32
+    """Preserve the 65-feature normalization used by the trained v2 model."""
+    points = np.asarray(
+        [[landmark.x, landmark.y, landmark.z] for landmark in hand_landmarks.landmark],
+        dtype=np.float32,
     )
-
-    # Raw wrist position
-    wrist_raw = pts[0, :2].copy()
-
-    # Make wrist the origin
-    pts -= pts[0].copy()
-
-    # Scale normalization
-    scale = np.linalg.norm(pts[9])
-
-    if scale == 0:
+    wrist_raw = points[0, :2].copy()
+    points -= points[0].copy()
+    scale = float(np.linalg.norm(points[9]))
+    if scale == 0.0:
         scale = 1e-6
+    points /= scale
 
-    pts /= scale
-
-    # Correct left hand orientation
     if handedness_label == "Left":
-        pts[:, 0] *= -1
+        points[:, 0] *= -1
         wrist_raw[0] = 1.0 - wrist_raw[0]
 
-    # 63 landmark values + 2 wrist position values
-    return np.concatenate([pts.flatten(), wrist_raw])
+    vector = np.concatenate((points.flatten(), wrist_raw)).astype(np.float32)
+    if vector.shape != (65,):
+        raise ValueError(f"Expected 65 landmark features, received {vector.shape}")
+    return vector
 
-
-# --------------------------------------------------
-# PREDICT GESTURE
-# --------------------------------------------------
 
 def predict_gesture(frame):
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    results = hands.process(rgb)
+    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    rgb_frame.flags.writeable = False
+    results = hands.process(rgb_frame)
 
     if not results.multi_hand_landmarks:
-        return None, 0, results
+        return None, 0.0
 
-    # Get left/right hand label
-    handedness_label = results.multi_handedness[0].classification[0].label
+    handedness = "Right"
+    if results.multi_handedness:
+        handedness = results.multi_handedness[0].classification[0].label
 
-    # Get 65-feature landmark vector
-    vector = normalize_landmarks(
-        results.multi_hand_landmarks[0],
-        handedness_label
-    )
+    vector = normalize_landmarks(results.multi_hand_landmarks[0], handedness)
+    model_input = tf.convert_to_tensor(vector[np.newaxis, :], dtype=tf.float32)
 
-    # Model prediction
-    prediction = model.predict(
-        vector[np.newaxis, :],
-        verbose=0
-    )[0]
+    # Direct model invocation avoids the extra tf.data machinery used by predict().
+    prediction = model(model_input, training=False)
+    probabilities = np.asarray(prediction).reshape(-1)
+    if probabilities.size == 0:
+        raise ValueError("The gesture model returned an empty prediction")
+    if probabilities.size != len(class_names):
+        raise ValueError(
+            f"Model returned {probabilities.size} classes but class_names.json has {len(class_names)}"
+        )
 
-    pred_index = int(np.argmax(prediction))
-    gesture = class_names[pred_index]
-    confidence = float(prediction[pred_index])
-
-    # Check confidence
+    predicted_index = int(np.argmax(probabilities))
+    confidence = float(probabilities[predicted_index])
     if confidence < CONFIDENCE_THRESHOLD:
-        return "Unknown", confidence, results
+        return "Unknown", confidence
+    return str(class_names[predicted_index]), confidence
 
-    return gesture, confidence, results
-
-
-# --------------------------------------------------
-# HOME
-# --------------------------------------------------
 
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-# --------------------------------------------------
-# TRANSLATOR PAGE
-# --------------------------------------------------
-
 @app.route("/translator")
 def translator():
     return render_template("translator.html")
 
 
-# --------------------------------------------------
-# RECEIVE A FRAME FROM THE VISITOR'S BROWSER
-# The browser accesses the webcam; Render does not.
-# --------------------------------------------------
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok", "model_loaded": model is not None, "classes": len(class_names)})
+
 
 @app.route("/predict_frame", methods=["POST"])
 def predict_frame():
     global latest_prediction
-
     data = request.get_json(silent=True)
-
-    if not data or "image" not in data:
-        return jsonify({"error": "No camera frame received"}), 400
+    if not isinstance(data, dict) or not isinstance(data.get("image"), str):
+        return jsonify({"error": "No valid camera frame was received"}), 400
 
     image_data = data["image"]
+    if "," in image_data:
+        image_data = image_data.split(",", 1)[1]
 
     try:
-        # Accept a data URL such as data:image/jpeg;base64,...
-        if "," in image_data:
-            image_data = image_data.split(",", 1)[1]
-
         image_bytes = base64.b64decode(image_data, validate=True)
-        image_array = np.frombuffer(image_bytes, dtype=np.uint8)
-        frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
-
+        if not image_bytes:
+            return jsonify({"error": "The camera frame was empty"}), 400
+        encoded = np.frombuffer(image_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
         if frame is None:
-            return jsonify({"error": "Could not read camera frame"}), 400
+            return jsonify({"error": "The camera frame could not be decoded"}), 400
 
-        # Match the horizontal mirroring used by the original webcam code
+        # Mirror to match the mirrored preview and the previous deployment code.
         frame = cv2.flip(frame, 1)
 
-        gesture, confidence, results = predict_gesture(frame)
+        with prediction_lock:
+            gesture, confidence = predict_gesture(frame)
 
-        if gesture is None:
-            latest_prediction = {
-                "gesture": "Waiting for hand input...",
-                "confidence": 0
-            }
-        else:
-            latest_prediction = {
-                "gesture": gesture,
-                "confidence": confidence
-            }
-
+        latest_prediction = {
+            "gesture": gesture if gesture is not None else "Waiting for hand input...",
+            "confidence": round(float(confidence), 4),
+        }
         return jsonify(latest_prediction)
 
-    except Exception as error:
+    except (binascii.Error, ValueError) as error:
+        app.logger.warning("Invalid prediction frame: %s", error)
+        return jsonify({"error": str(error)}), 400
+    except Exception:
         app.logger.exception("Frame prediction failed")
-        return jsonify({"error": "Frame prediction failed"}), 500
+        return jsonify({"error": "Prediction processing failed. Check the Render logs."}), 500
 
-
-# --------------------------------------------------
-# EXISTING PREDICTION ROUTE
-# --------------------------------------------------
 
 @app.route("/prediction")
 def prediction():
     return jsonify(latest_prediction)
 
 
-# --------------------------------------------------
-# GUIDE
-# --------------------------------------------------
-
 @app.route("/guide")
 def guide():
     return render_template("guide.html")
 
-
-# --------------------------------------------------
-# ABOUT
-# --------------------------------------------------
 
 @app.route("/about")
 def about():
     return render_template("about.html")
 
 
-# --------------------------------------------------
-# RUN APPLICATION LOCALLY
-# --------------------------------------------------
-
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=True
-    )
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=False)
